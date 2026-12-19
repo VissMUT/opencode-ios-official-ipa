@@ -212,6 +212,10 @@ nonisolated private struct BoundedCache<Value> {
   private(set) var values: [String: Value] = [:]
   private var order: [String] = []
 
+  init(limit: Int) {
+    self.limit = limit
+  }
+
   var count: Int { values.count }
 
   func contains(_ key: String) -> Bool { values.index(forKey: key) != nil }
