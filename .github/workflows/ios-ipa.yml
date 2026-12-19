@@ -1,0 +1,70 @@
+name: iOS IPA
+
+on:
+  push:
+    branches: [latest]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    env:
+      APP_STORE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 26.6
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+          xcrun swift --version
+
+      - name: Materialize the project
+        working-directory: ios
+        run: ./scripts/ensure-project.sh
+
+      - name: Resolve packages
+        working-directory: ios
+        run: xcodebuild -resolvePackageDependencies -project OpenCode.xcodeproj -scheme OpenCode
+
+      - name: Archive unsigned
+        working-directory: ios
+        run: |
+          xcodebuild archive -project OpenCode.xcodeproj -scheme OpenCode -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/OpenCode.xcarchive \
+            -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package the IPA and dSYMs
+        working-directory: ios
+        run: |
+          mkdir -p build/Payload
+          cp -R build/OpenCode.xcarchive/Products/Applications/OpenCode.app build/Payload/
+          ditto -c -k --sequesterRsrc --keepParent build/Payload build/OpenCode-unsigned.ipa
+          ls -lh build/OpenCode-unsigned.ipa
+          ls -la build/OpenCode.xcarchive/dSYMs || true
+          ditto -c -k --keepParent build/OpenCode.xcarchive/dSYMs build/OpenCode-dSYMs.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCode-unsigned-ipa
+          path: ios/build/OpenCode-unsigned.ipa
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OpenCode-dSYMs
+          path: ios/build/OpenCode-dSYMs.zip
+          retention-days: 14
+          if-no-files-found: ignore
