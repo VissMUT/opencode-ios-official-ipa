@@ -709,9 +709,9 @@ extension SessionFeature.Action {
     }
   }
 
-  /// Pattern match instead of `action == .browser(.askSent)`: the full
-  /// synthesized enum equality has a huge stack frame and overflows the main
-  /// thread stack at the bottom of the TCA reducer chain.
+  /// Pattern match instead of `self == .browser(.askSent)`: the synthesized
+  /// enum equality has a huge stack frame and overflows the 1 MB main-thread
+  /// stack at the bottom of the TCA reducer chain on Send.
   var isBrowserAskSent: Bool {
     if case .browser(.askSent) = self { true } else { false }
   }

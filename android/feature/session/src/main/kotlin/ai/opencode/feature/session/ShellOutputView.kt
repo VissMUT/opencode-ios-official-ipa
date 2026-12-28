@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +60,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.abs
 import androidx.compose.ui.layout.positionInWindow
@@ -79,6 +82,7 @@ import ai.opencode.core.ui.OpenCodeFonts
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -305,15 +309,16 @@ private fun EmptyState(title: String, description: String?) {
     OpenCodeContentUnavailable(SFSymbol.Terminal, title, Modifier.fillMaxSize(), description = description)
 }
 
-/** One output line and its absolute byte offset, its stable key: trimming or loading earlier keeps the reader's place. */
-private data class OutputLine(val offset: Long, val text: String)
+/** One output row and its absolute byte offset, its stable key: trimming or loading earlier keeps the reader's place. */
+internal data class OutputLine(val offset: Long, val text: String)
 
 /**
- * The output's lines, kept across polls: output that only grew re-reads from its last line on,
+ * The output's rows, kept across polls: output that only grew re-reads from its last row on,
  * so a long capture isn't split again on every append. Anything else (trimmed, loaded earlier)
- * is read whole.
+ * is read whole. A row is a line, or [rowCharacters] of a longer one (a progress bar, minified
+ * output), so no row takes long to lay out.
  */
-private class OutputLines {
+internal class OutputLines {
     private var text = ""
     private var startCursor = -1
     private var lines: List<OutputLine> = emptyList()
@@ -346,16 +351,30 @@ private class OutputLines {
         var lastStart = from
         while (lineStart <= text.length) {
             val newline = text.indexOf('\n', lineStart)
-            val end = if (newline < 0) text.length else newline
+            var end = if (newline < 0) text.length else newline
+            val isPiece = end - lineStart > rowCharacters
+            if (isPiece) {
+                end = lineStart + rowCharacters
+                if (Character.isHighSurrogate(text[end - 1])) end--
+            }
             val line = text.substring(lineStart, end)
             if (newline < 0 && line.isEmpty() && into.isNotEmpty()) break
             into += OutputLine(offset, line)
             lastStart = lineStart
+            if (isPiece) {
+                offset += ShellOutputFeature.utf8Count(line)
+                lineStart = end
+                continue
+            }
             offset += ShellOutputFeature.utf8Count(line) + 1
             if (newline < 0) break
             lineStart = newline + 1
         }
         return lastStart
+    }
+
+    companion object {
+        const val rowCharacters = 4_096
     }
 }
 
@@ -412,7 +431,8 @@ private fun ShellOutputTextView(text: String, startCursor: Int, isFollowing: Boo
             else listState.animateScrollToItem(lines.size - 1, Int.MAX_VALUE / 2)
         }
     }
-    val style = OpenCodeTextStyles.footnote.copy(fontFamily = OpenCodeFonts.monospace, fontSize = 13.sp, color = OpenCodeTheme.colors.text)
+    val style = OpenCodeTextStyles.footnote.copy(fontFamily = OpenCodeFonts.monospace, fontSize = 13.sp, color = OpenCodeTheme.colors.text, textDirection = TextDirection.Ltr)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     SelectionContainer {
         LazyColumn(
             state = listState,
@@ -435,9 +455,10 @@ private fun ShellOutputTextView(text: String, startCursor: Int, isFollowing: Boo
                 .testTag("shell-output-text").semantics { contentDescription = "Shell output" },
         ) {
             itemsIndexed(lines, key = { _, line -> line.offset }, contentType = { _, _ -> 0 }) { _, line ->
-                Text(line.text, style = style, softWrap = true)
+                Text(line.text, style = style, softWrap = true, modifier = Modifier.fillMaxWidth())
             }
         }
+    }
     }
 }
 

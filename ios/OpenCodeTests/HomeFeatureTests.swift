@@ -7,6 +7,22 @@ import UIKit
 @MainActor
 struct HomeFeatureTests {
 
+  @Test
+  func screenSendMatchesBrowserAskAndComposerActions() {
+    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
+    let session = OpenCodeSession(id: "ses_first", title: "First", projectID: "p", directory: "/work", updatedAt: .now)
+    var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    state.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: [])
+    state.sessionDetail?.isAwaitingReply = true
+    state.sessionDetail?.browser.askDraft = "What does this change?"
+    #expect(state.noteScreenSendIfAccepted(detail: state.sessionDetail, action: .browser(.askSent), at: .now) == nil)
+    #expect(state.noteScreenSendIfAccepted(detail: state.sessionDetail, action: .sendTapped, at: .now) == session.id)
+    state.sessionDetail?.browser.askDraft = ""
+    #expect(state.noteScreenSendIfAccepted(detail: state.sessionDetail, action: .browser(.askSent), at: .now) == session.id)
+    #expect(SessionFeature.Action.browser(.askSent).isBrowserAskSent)
+    #expect(!SessionFeature.Action.sendTapped.isBrowserAskSent)
+  }
+
   /// Notifications need a server plugin most people won't have yet, so a send
   /// never interrupts with an offer: they're turned on in Settings.
   @Test
@@ -859,11 +875,8 @@ struct HomeFeatureTests {
         for await _ in gate.stream { break }
         return items
       }
-      $0.openCodeClient.familyPendingRequests = { _, _, _ in OpenCodePendingRequests(permissions: []) }
-      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.holdBackgroundWorkReads()
       $0.openCodeClient.getSession = { _, _ in session }
-      $0.openCodeClient.sessionFamily = { _, root in .init(sessions: [root], activeSessionIDs: []) }
-      $0.openCodeClient.runningShells = { _, _ in [] }
       $0.openCodeClient.modelCatalog = { _, _ in .init(models: [], defaultModel: nil) }
       $0.openCodeClient.homeAttention = { _, _, _ in [] }
     }
@@ -889,6 +902,7 @@ struct HomeFeatureTests {
       $0.transcriptCache["ses_1"] = items
     }
     #expect(requests.value == 1, "Session task must join the tap-time load instead of issuing a duplicate")
+    await store.skipInFlightEffects()
   }
 
   @Test

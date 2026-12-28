@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ipa:
@@ -68,3 +68,21 @@ jobs:
           path: ios/build/OpenCode-dSYMs.zip
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Publish prerelease with unsigned IPA and dSYMs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ios-v0.576.0-fix342"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "OpenCode iOS 0.576.0 + fix #342 (unsigned IPA)" \
+              --notes "Unsigned sideload IPA: upstream ios/v0.576.0 + fix #342 (Send stack overflow, isBrowserAskSent) + Swift 6.3 compatibility fixes. Install with iloader (free Apple ID signature, 7 days)."
+          gh release upload "$tag" \
+            "ios/build/OpenCode-unsigned.ipa#OpenCode-v0.576.0-fix342-unsigned.ipa" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          if [ -f ios/build/OpenCode-dSYMs.zip ]; then
+            gh release upload "$tag" \
+              "ios/build/OpenCode-dSYMs.zip#OpenCode-v0.576.0-fix342-dSYMs.zip" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          fi

@@ -143,6 +143,30 @@ extension TranscriptListViewController {
       }
       markBrowsingRevisions(touched, isRepaint: isRepaint)
       visit.removedHeights.keys.compactMap(visibleCell(for:)).forEach { $0.invalidateIntrinsicContentSize() }
+      // Non-animated incremental applies (streaming flushes, working updates)
+      // leave every untouched message row's content unchanged; UIKit still asks
+      // every visible cell for preferredLayoutAttributesFitting during apply and
+      // layoutIfNeeded. Reuse their cached SwiftUI measurement (already cleared
+      // on prepareCell, reuse, trait changes, and imageContentRevised), as
+      // `reuseMeasurements` does around a growth's frame.
+      let reusedCells: [TranscriptHostingCell] = {
+        guard !reloadsAll, !animatingDifferences else { return [] }
+        let now = CACurrentMediaTime()
+        return collectionView.indexPathsForVisibleItems.compactMap { indexPath in
+          guard let item = dataSource.itemIdentifier(for: indexPath),
+                case .message = item,
+                !touched.contains(item),
+                !visit.runResizedItems.contains(item),
+                !isRevised(item, at: now),
+                !visit.pendingResizeItems.contains(item),
+                visit.removedHeights[item] == nil,
+                let cell = collectionView.cellForItem(at: indexPath) as? TranscriptHostingCell,
+                !cell.reusesMeasurement else { return nil }
+          cell.reusesMeasurement = true
+          return cell
+        }
+      }()
+      defer { reusedCells.forEach { $0.reusesMeasurement = false } }
       if reloadsAll {
         dataSource.applySnapshotUsingReloadData(snapshot)
       } else {
@@ -353,6 +377,8 @@ extension TranscriptListViewController {
     // than a screen at once lands, like any catch-up.
     if visit.appliedGrowth > collectionView.bounds.height, hasViewportGeometry { landArrivals() }
     visit.appliedGrowth = 0
+    // Rows that landed in this apply leave nothing to ride.
+    if visit.growths.isEmpty { visit.ride.reset() }
     let grew = collectionView.contentSize.height > contentHeightBefore + 0.5
     // More than a screen at once (one turn's long reply after time away)
     // lands like many rows do.

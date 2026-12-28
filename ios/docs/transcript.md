@@ -85,9 +85,11 @@ change must keep, and the tests that pin them.
 
 - Code blocks, tables, and `---` dividers are full-width bands, not cards: a faint
   fill between hairlines, content starting at the prose edge, scrolling to the screen
-  edges with `horizontalOverflowFade`. `SyntaxHighlighter` renders lines over 1,000
-  UTF-8 bytes (`maxHighlightedLineUTF8Bytes`) plain and caps each highlight pass at
-  128 KB (`maxHighlightedUTF8Bytes`), shared with `AgentFileViewer`.
+  edges with `horizontalOverflowFade`. `SyntaxHighlighter` skips coloring for
+  unlabelled fences and plain-text/prose tags (`SyntaxHighlighter.plainTextLanguages`,
+  matching OpenCode desktop), renders lines over 1,000 UTF-8 bytes
+  (`maxHighlightedLineUTF8Bytes`) plain, and caps each highlight pass at 128 KB
+  (`maxHighlightedUTF8Bytes`), shared with `AgentFileViewer`.
 - `HairlineRule` snaps to one device pixel; an unsnapped hairline doubles or vanishes.
 - Table columns size to content up to 220 pt; header and row rules span the band and
   stay put while columns scroll.
@@ -664,10 +666,17 @@ change must keep, and the tests that pin them.
 - A growth's frames change only the height a row is given, never its content, so
   they never measure SwiftUI again or give a row a new content configuration: every
   row on screen answers from its last measurement (`TranscriptHostingCell.reusesMeasurement`)
-  while the frame's batch update re-sizes the growing rows. The list configuring a
+  while the frame's batch update re-sizes the growing rows. Non-animated incremental
+  snapshot applies (`apply`) do the same for untouched visible `.message` rows (excluding
+  reconfigured, reloaded, run-resized, freshly revised within `revisionWindow`, and
+  removed-neighbour rows, plus non-message rows like `.working` and `.empty`). The list configuring a
   row, reuse, a new width, a text-size change, or content changing size by itself
-  (`imageContentRevised`) measures again, and so does a growth's last frame, so the
-  row lands on its real height. The frames between two flushes measure none
+  (`imageContentRevised`, bumping `TranscriptHostingCell.contentRevision`, plus
+  `reportsRowHeight()` mismatch detection and overflow-only `clipsToBounds`) measures
+  again; `stepGrowths` also excludes `revisedRows` so a mid-growth image arrival never
+  locks in a stale height, and sub-row `aboveReadingDeltas` shift the offset when media
+  changes height above the reading line inside a tall row. So does a growth's last frame,
+  so the row lands on its real height. The frames between two flushes measure none
   (`TranscriptRenderWorkTests`). Sizing only the growing rows (a layout invalidation
   without the batch update) doesn't re-ask the cells their height: the rows stall.
 - Growth also runs while a spring carries the follower (a viewport move, the keyboard,

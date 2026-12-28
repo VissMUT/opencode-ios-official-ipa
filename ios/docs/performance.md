@@ -111,7 +111,7 @@ scripts/perf-run.sh --parse          # also the streaming Markdown parse cost pe
 scripts/perf-run.sh --no-record      # compare without appending to the history
 scripts/perf-run.sh --worker mini      # pin a worker explicitly (each worker has its own partition; never pro)
 scripts/perf-run.sh compare          # the last run's table again
-scripts/perf-nightly.sh              # the daily pass: main, --smooth, mini, record, dashboard, regressions
+scripts/perf-nightly.sh              # the daily pass: origin/dev, --smooth, mini, record, dashboard, regressions
 ```
 
 Run outside a lease, it sends itself to the mini with `hivemind run`
@@ -122,9 +122,9 @@ right there. Where time goes today, ranked: [perf/bottlenecks.md](../perf/bottle
 
 ## Tracking it daily
 
-`scripts/perf-nightly.sh` is the daily pass, kept out of every release gate:
-it fetches `anomaly/main`, checks it out detached in its own worktree
-(`~/code/open-source/opencode-ios-perf-nightly`, reused), runs
+`ios/scripts/perf-nightly.sh` is the daily pass, kept out of every release gate:
+it fetches `origin/dev`, checks it out detached in its own worktree
+(`~/code/open-source/opencode-mobile-perf-nightly`, reused), runs
 `perf-run.sh --smooth --parse` on the mini (about 50 min plus queueing; one worker
 keeps every run in one partition), records the run, regenerates the dashboard,
 makes sure it's served, and prints the regressions over threshold. Exit 0:
@@ -294,7 +294,7 @@ it whenever a harness change moves the numbers). Harness 1 had DEBUG on in
 the app; 2 used PERF with fresh inferred from the latest generation and a
 3-frame fallback; 3 waits for the transcript's rendered revision; 4 serves
 gzip from the gauntlet fixture, as the real server does for URLSession, and
-paces fixture bandwidth out of a 20 ms token bucket (below). `lab.*`
+paces fixture bandwidth out of a 20 ms token bucket (below); 5 sets `HIVEMIND_JOB_CLASS=perf` so the remote runner runs the job exclusively without the macOS `utility` QoS clamp (`taskpolicy -c utility`), eliminating ~100–150 ms timer coalescing on fixture RTT, pacing, and streaming-delta sleeps. `lab.*`
 metrics from `PerformanceLabTests` also require the same `LAB_HARNESS`
 (`labHarness` in `run.json`, currently 2: resets transcript cache before
 `testMeasureCachedAndSubagentSwitches`, polls `/lab/marks` instead of
